@@ -121,6 +121,7 @@ DISPLAY_ALIASES = {
         "DSPORTS II ARGENTINA", "DSPORTS 2 | ARGENTINA",
     ],
     "DSPORTS+": ["DSPORTS +"],
+    "ESPN Sur": ["ESPN Argentina", "ESPN (Argentina)"],
     "ESPN Chile": ["ESPN 1 CH HD", "ESPN 1 HD | CH"],
     "ESPN México": ["ESPN 1 MEX HD", "ESPN 1 MEX FHD", "ESPN 1 HD | MX"],
     "ESPN 4 México": ["ESPN 4 MX", "ESPN 4 HD | MX"],
@@ -1033,6 +1034,15 @@ def load_manual_channels(path=MANUAL_CHANNELS):
 
 def fmt(dt): return dt.strftime("%Y%m%d%H%M%S %z")
 
+
+def format_guide_slot(name, start, stop):
+    # GatoTV puede servir ESPN Sur en distintos husos. Emitir ET explícito
+    # evita depender del desfase de la fuente, sin alterar el instante.
+    if name == "ESPN Sur":
+        et = ZoneInfo("America/New_York")
+        start, stop = start.astimezone(et), stop.astimezone(et)
+    return fmt(start), fmt(stop)
+
 def parse_xmltv_datetime(value):
     return datetime.strptime(value, "%Y%m%d%H%M%S %z")
 
@@ -1194,11 +1204,12 @@ def main():
     seen = set()
     for name in sorted(channels, key=str.casefold):
         for start, stop, title, source in sorted(channels[name], key=lambda x:x[0]):
+            start_xml, stop_xml = format_guide_slot(name, start, stop)
             for target_id in [ids[name], *PROVIDER_CHANNEL_IDS.get(name, [])]:
-                key = (target_id, fmt(start), fmt(stop), title.casefold())
+                key = (target_id, start_xml, stop_xml, title.casefold())
                 if key in seen: continue
                 seen.add(key)
-                pr = ET.SubElement(tv, "programme", {"start":fmt(start), "stop":fmt(stop), "channel":target_id})
+                pr = ET.SubElement(tv, "programme", {"start":start_xml, "stop":stop_xml, "channel":target_id})
                 ET.SubElement(pr, "title", {"lang":"es"}).text = title
                 ET.SubElement(pr, "category", {"lang":"es"}).text = "Deportes"
     ET.indent(tv, space="  ")

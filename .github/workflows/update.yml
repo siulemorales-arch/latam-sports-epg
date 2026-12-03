@@ -29,6 +29,7 @@ on:
     - cron: "17 */4 * * *"
 
 permissions:
+  actions: read
   contents: write
   pages: write
   id-token: write
@@ -206,8 +207,24 @@ jobs:
           git diff --cached --quiet || (git commit -m "chore: actualizar EPG" && git push)
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
+        id: pages_artifact
         with:
           path: .
+      - name: Esperar a que Pages pueda ver el archivo
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.pages_artifact.outputs.artifact_id }}
+        run: |
+          test -n "$ARTIFACT_ID"
+          for delay in 0 5 10 15 20 25 30; do
+            sleep "$delay"
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=github-pages" > "$RUNNER_TEMP/pages-artifacts.json" &&
+               jq -e --arg id "$ARTIFACT_ID" '.artifacts | any((.id | tostring) == $id and .expired == false)' "$RUNNER_TEMP/pages-artifacts.json"; then
+              exit 0
+            fi
+          done
+          echo "::error::GitHub no muestra el archivo de Pages para esta ejecución."
+          exit 1
       - name: Publicar GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
