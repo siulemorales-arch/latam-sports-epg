@@ -26,6 +26,10 @@ CHANNELS = (
     ("espn.5.brasil.latam", "ESPN 5 Brasil", "ES5"),
     ("premiere.clubes.brasil.latam", "Premiere Clubes", "121"),
 )
+PREMIERE_CLUBES = "premiere.clubes.brasil.latam"
+FORMAT = "%Y%m%d%H%M%S %z"
+MIN_PREMIERE_COVERAGE = timedelta(hours=12)
+
 EXTRA_CHANNELS = (
     # SporTV 4 es una señal eventual de Globoplay: MeuGuia no publica una
     # parrilla lineal para ella. Se conserva el ID sin fabricar programas.
@@ -75,19 +79,66 @@ def fetch(slug):
     return shows
 
 
+def continuous_until(intervals, now):
+    """Return the end of the coverage connected to the current time."""
+    end = now
+    for start, stop in sorted(intervals):
+        if start > end:
+            break
+        if stop > end:
+            end = stop
+    return end
+
+
+def premiere_coverage(root, now):
+    intervals = []
+    for programme in root.findall("programme"):
+        if programme.get("channel") != PREMIERE_CLUBES:
+            continue
+        try:
+            start = datetime.strptime(programme.get("start", ""), FORMAT)
+            stop = datetime.strptime(programme.get("stop", ""), FORMAT)
+        except ValueError:
+            continue
+        if start < stop and programme.findtext("title", "").strip():
+            intervals.append((start, stop))
+    return continuous_until(intervals, now)
+
+
 def main():
+    path = Path("epg.xml")
+    document = XML.parse(path)
+    root = document.getroot()
+    now = datetime.now(ET)
+    retained_until = premiere_coverage(root, now)
     schedules = {}
+    retained = set()
     with ThreadPoolExecutor(max_workers=6) as executor:
         pending = {executor.submit(fetch, slug): (channel_id, name) for channel_id, name, slug in CHANNELS}
         for future in as_completed(pending):
             channel_id, name = pending[future]
-            shows = future.result()
+            try:
+                shows = future.result()
+            except Exception as exc:
+                if channel_id != PREMIERE_CLUBES:
+                    raise
+                shows = []
+                print(f"::warning::MeuGuia sin respuesta para {name}: {exc}")
+            if channel_id == PREMIERE_CLUBES:
+                horizon = continuous_until(((a, b) for a, b, _, _ in shows), now)
+                if (
+                    (len(shows) < 10 or horizon < retained_until)
+                    and retained_until >= now + MIN_PREMIERE_COVERAGE
+                ):
+                    retained.add(channel_id)
+                    print(
+                        f"::warning::{name}: se conserva la programación vigente "
+                        f"hasta {retained_until.isoformat()} (MeuGuia: {len(shows)} programas)."
+                    )
+                    continue
             if len(shows) < 10:
                 raise SystemExit(f"MeuGuia devolvió programación insuficiente para {name}: {len(shows)}")
             schedules[channel_id] = shows
-    path = Path("epg.xml")
-    document = XML.parse(path)
-    root = document.getroot()
     existing = {c.get("id"): c for c in root.findall("channel")}
     insert_at = len(root.findall("channel"))
     for channel_id, name, _slug in CHANNELS:
@@ -108,7 +159,7 @@ def main():
         if programme.get("channel") in target_ids:
             root.remove(programme)
     for channel_id, _name, _slug in CHANNELS:
-        for start, stop, title, category in schedules[channel_id]:
+        for start, stop, title, category in schedules.get(channel_id, ()):
             programme = XML.SubElement(root, "programme", {
                 "start": start.strftime("%Y%m%d%H%M%S %z"),
                 "stop": stop.strftime("%Y%m%d%H%M%S %z"),
@@ -121,7 +172,10 @@ def main():
     temporary = path.with_suffix(".xml.tmp")
     document.write(temporary, encoding="utf-8", xml_declaration=True)
     temporary.replace(path)
-    print("MeuGuia Brasil: " + ", ".join(f"{name}: {len(schedules[channel_id])}" for channel_id, name, _slug in CHANNELS))
+    print("MeuGuia Brasil: " + ", ".join(
+        f"{name}: conservado" if channel_id in retained else f"{name}: {len(schedules[channel_id])}"
+        for channel_id, name, _slug in CHANNELS
+    ))
 
 
 if __name__ == "__main__":
