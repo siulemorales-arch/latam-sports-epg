@@ -1,0 +1,79 @@
+name: Publicar EPG validado
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/publish-validated-epg.yml"]
+
+permissions:
+  actions: read
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: epg-update
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Confirmar que el XML guardado sigue vigente
+        run: |
+          python3 - <<'PY'
+          from datetime import datetime, timezone
+          from xml.etree import ElementTree as XML
+          root = XML.parse("epg.xml").getroot()
+          assert root.tag == "tv"
+          channels = {channel.get("id") for channel in root.findall("channel")}
+          assert len(channels) >= 80
+          now = datetime.now(timezone.utc)
+          fresh = set()
+          count = 0
+          for programme in root.findall("programme"):
+              start = datetime.strptime(programme.get("start"), "%Y%m%d%H%M%S %z")
+              channel = programme.get("channel")
+              assert channel in channels
+              if programme.get("stop") is None:
+                  continue  # XMLTV permite omitir la hora de fin.
+              stop = datetime.strptime(programme.get("stop"), "%Y%m%d%H%M%S %z")
+              assert start < stop
+              if stop > now:
+                  fresh.add(channel)
+                  count += 1
+          assert len(fresh) >= 80 and count >= 1500, (len(fresh), count)
+          assert {"espn.sur.latam", "espn.2.sur.latam", "dsports.latam"} <= fresh
+          print(f"XMLTV válido: {len(channels)} canales, {count} programas vigentes o futuros")
+          PY
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        id: pages_artifact
+        with:
+          path: .
+      - name: Esperar a que Pages pueda ver el archivo
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.pages_artifact.outputs.artifact_id }}
+        run: |
+          test -n "$ARTIFACT_ID"
+          for delay in 0 5 10 15 20 25 30; do
+            sleep "$delay"
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=github-pages" > "$RUNNER_TEMP/pages-artifacts.json" &&
+               jq -e --arg id "$ARTIFACT_ID" '.artifacts | any((.id | tostring) == $id and .expired == false)' "$RUNNER_TEMP/pages-artifacts.json"; then
+              exit 0
+            fi
+          done
+          echo "::error::GitHub no muestra el archivo de Pages para esta ejecución."
+          exit 1
+      - name: Publicar GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
