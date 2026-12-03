@@ -121,7 +121,7 @@ DISPLAY_ALIASES = {
         "DSPORTS II ARGENTINA", "DSPORTS 2 | ARGENTINA",
     ],
     "DSPORTS+": ["DSPORTS +"],
-    "ESPN Sur": ["ESPN Argentina", "ESPN (Argentina)"],
+    "ESPN Sur": ["ESPN Argentina", "ESPN (Argentina)", "ESPN FHD | AR"],
     "ESPN Chile": ["ESPN 1 CH HD", "ESPN 1 HD | CH"],
     "ESPN México": ["ESPN 1 MEX HD", "ESPN 1 MEX FHD", "ESPN 1 HD | MX"],
     "ESPN 4 México": ["ESPN 4 MX", "ESPN 4 HD | MX"],
@@ -163,6 +163,7 @@ DISPLAY_ALIASES = {
 # IDs alternativos para proveedores Xtream que usan el nombre visible como
 # epg_channel_id. Se publican además del ID canónico, sin reemplazarlo.
 PROVIDER_CHANNEL_IDS = {
+    "ESPN Sur": ["ESPN FHD | AR"],
     "DSPORTS": [
         "DSPORTS | AR", "DSPORTS | CO", "DIRECTV SPORTS ARGENTINA",
         "DIRECTV SPORTS CHILE", "DIRECTV SPORTS URUGUAY", "DIRECTV SPORTS PERU",
