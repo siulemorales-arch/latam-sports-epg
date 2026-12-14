@@ -89,7 +89,7 @@ class SourceDateTests(unittest.TestCase):
 
 
 class WorkflowValidationTests(unittest.TestCase):
-    def test_actual_inline_validator_allows_fox_gaps_but_not_tvc_sbt_or_id_loss(self):
+    def test_actual_inline_validator_warns_on_fox_and_sbt_gaps_but_blocks_tvc_or_id_loss(self):
         body = (ROOT / ".github/workflows/update.yml").read_text()
         body = body.split("      - name: Validar XMLTV", 1)[1]
         body = body.split("          python - <<'PY'\n", 1)[1].split("          PY\n", 1)[0]
@@ -136,8 +136,17 @@ class WorkflowValidationTests(unittest.TestCase):
                     if item.get("channel") == "sbt.news.brasil.latam":
                         item.set("stop", (now - timedelta(hours=1)).strftime(STAMP))
                 tree.write(path)
-                with self.assertRaisesRegex(AssertionError, "SBT News"):
+                out = StringIO()
+                with redirect_stdout(out):
                     exec(code, {})
+                self.assertIn("::warning::SBT News Brasil", out.getvalue())
+                sbt_channel = next(c for c in root.findall("channel") if c.get("id") == "sbt.news.brasil.latam")
+                duplicate = XML.Element("channel", dict(sbt_channel.attrib))
+                root.append(duplicate)
+                tree.write(path)
+                with self.assertRaisesRegex(AssertionError, "SBT News Brasil ausente o duplicado"):
+                    exec(code, {})
+                root.remove(duplicate)
                 lost = next(c for c in root.findall("channel") if c.get("id") == FOX[0])
                 root.remove(lost)
                 tree.write(path)
