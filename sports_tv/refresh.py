@@ -161,8 +161,9 @@ def main():
         summary(f"Sports TV result: {counts}")
         if counts['partial']:
             print('::warning::Some agendas are partial or contain fallback data; do not claim full freshness.')
-        actual_fail = counts['failed'] or counts['partial']
-        return 1 if actual_fail else 0
+        # Partial source coverage is reported explicitly, but the job fails
+        # only if a country could not confirm a fresh persisted snapshot.
+        return 1 if counts['failed'] else 0
     except (RemoteError, ValueError) as exc:
         print(f'::error::Sports TV origin check failed: {exc}')
         return 1

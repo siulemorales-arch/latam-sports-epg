@@ -93,3 +93,12 @@ class SchedulerTests(TestCase):
             with self.assertRaises(r.RemoteError):
                 r.preflight()
             self.assertEqual(r.urlopen.call_count,1)
+
+    def test_partial_persisted_is_warning_not_job_failure(self):
+        with mock.patch.object(r.argparse.ArgumentParser, 'parse_args', return_value=r.argparse.Namespace(mode='refresh')), mock.patch.object(r, 'refresh_country', side_effect=lambda code: {'country':code,'status':'partial'}), mock.patch.object(r, 'summary'), mock.patch('builtins.print') as log:
+            self.assertEqual(r.main(),0)
+            self.assertTrue(any('::warning::' in call.args[0] for call in log.call_args_list))
+
+    def test_unconfirmed_persistence_fails_job(self):
+        with mock.patch.object(r.argparse.ArgumentParser, 'parse_args', return_value=r.argparse.Namespace(mode='refresh')), mock.patch.object(r, 'refresh_country', side_effect=lambda code: {'country':code,'status':'failed' if code=='AR' else 'verified'}), mock.patch.object(r, 'summary'):
+            self.assertEqual(r.main(),1)
