@@ -3,9 +3,15 @@ on:
   schedule:
     - cron: '17,47 * * * *'
   workflow_dispatch:
+    inputs:
+      refresh:
+        description: 'Actualizar agendas (false = comprobar estado sin escrituras)'
+        type: boolean
+        default: false
   push:
     paths:
       - '.github/workflows/sports-tv-refresh.yml'
+      - 'sports_tv/**'
 permissions:
   contents: read
 concurrency:
@@ -14,41 +20,20 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Sports TV offline regression tests
+        run: python -m unittest discover -s sports_tv/tests -v
+      - name: Check origin (read only)
+        if: github.event_name != 'push'
+        id: health
+        run: python -m sports_tv.refresh preflight
       - name: Refresh and verify saved country agendas
-        shell: python
-        run: |
-          import concurrent.futures, json, time, urllib.request
-          origin = 'https://sports-tv-morales.siulemorales.chatgpt.site'
-          countries = ['AR','AU','BR','CA','CO','ES','US','IT','MX','PT','GB','TR','UY','VE']
-          def read(url, timeout=90):
-              req = urllib.request.Request(url, headers={'User-Agent':'SportsTVScheduledRefresh/1.0'})
-              with urllib.request.urlopen(req, timeout=timeout) as response:
-                  return json.load(response)
-          def refresh(code):
-              path = '/api/brasil' if code == 'BR' else '/api/agenda?country=' + code + '&view=all'
-              url = origin + path
-              error = None
-              for attempt in range(3):
-                  try:
-                      fresh = read(url + ('&' if '?' in url else '?') + 'refresh=1')
-                      if not fresh.get('serverPrepared') or not fresh.get('preparedAt'):
-                          raise ValueError('Server did not confirm persisted agenda')
-                      saved = read(url, 30)
-                      if not saved.get('serverPrepared') or saved.get('preparedAt') != fresh['preparedAt']:
-                          raise ValueError('Saved agenda readback differs')
-                      print(json.dumps({'country':code,'events':len(saved.get('games',[])),
-                                        'partial':bool(saved.get('partial')),
-                                        'preparedAt':saved['preparedAt']}), flush=True)
-                      return True
-                  except Exception as exc:
-                      error = str(exc)
-                      if attempt < 2:
-                          time.sleep(5 * (attempt + 1))
-              print(json.dumps({'country':code,'error':error}), flush=True)
-              return False
-          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
-              results = list(pool.map(refresh,countries))
-          if not all(results):
-              raise SystemExit('Some country refreshes failed; previous agendas remain saved.')
+        if: steps.health.outputs.enabled == 'true' && (github.event_name == 'schedule' || inputs.refresh == true)
+        run: python -m sports_tv.refresh refresh
