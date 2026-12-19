@@ -1,17 +1,13 @@
 name: Refresh Sports TV agenda
 on:
-  schedule:
-    - cron: '17,47 * * * *'
+  # Automatic refresh suspended by owner request.
+  # To reactivate only on explicit request: cron '17,47 * * * *'.
   workflow_dispatch:
     inputs:
       refresh:
         description: 'Actualizar agendas (false = comprobar estado sin escrituras)'
         type: boolean
         default: false
-  push:
-    paths:
-      - '.github/workflows/sports-tv-refresh.yml'
-      - 'sports_tv/**'
 permissions:
   contents: read
 concurrency:
